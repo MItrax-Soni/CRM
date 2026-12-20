@@ -1,15 +1,16 @@
 import React from 'react';
-import { useCrm } from '../context/CrmContext';
+import { useCrm } from '../context/useCrm';
 import type { ViewType } from '../types';
 
 export const Sidebar: React.FC = () => {
-  const { activeView, setActiveView, setIsCopilotDrawerOpen, showToast } = useCrm();
+  const { activeView, setActiveView, setIsCopilotDrawerOpen, showToast, actionItems } = useCrm();
+  const pendingActions = actionItems.filter((a) => !a.completed).length;
 
   const navItems: { id: ViewType; label: string; icon: string; badge?: string; isPulse?: boolean }[] = [
     { id: 'pipeline', label: 'Pipeline & Pulse', icon: 'insights', isPulse: true },
     { id: 'leads', label: 'Deals & Intelligence', icon: 'handshake' },
     { id: 'copilot', label: 'Copilot & Accounts', icon: 'smart_toy' },
-    { id: 'debriefs', label: 'Meeting Debriefs', icon: 'record_voice_over', badge: '3 New' },
+    { id: 'debriefs', label: 'Meeting Debriefs', icon: 'record_voice_over', badge: pendingActions ? `${pendingActions} open` : undefined },
     { id: 'analytics', label: 'Analytics', icon: 'monitoring' },
     { id: 'settings', label: 'Settings', icon: 'settings' }
   ];
@@ -19,8 +20,9 @@ export const Sidebar: React.FC = () => {
       {/* Top Section: Brand & Nav Links */}
       <div className="flex flex-col gap-5">
         {/* Header Brand */}
-        <div 
-          className="flex items-center gap-3 px-2 py-1.5 cursor-pointer group"
+        <button
+          type="button"
+          className="flex items-center gap-3 px-2 py-1.5 cursor-pointer group text-left"
           onClick={() => setActiveView('pipeline')}
         >
           <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-primary-container to-secondary border border-primary/40 flex items-center justify-center text-white shadow-lg shadow-primary-container/20 group-hover:scale-105 transition-transform">
@@ -30,7 +32,7 @@ export const Sidebar: React.FC = () => {
             <span className="text-base font-headline font-bold tracking-tight text-on-surface">Cognitive CRM</span>
             <span className="text-[11px] font-mono uppercase tracking-wider text-outline">Enterprise Intelligence</span>
           </div>
-        </div>
+        </button>
 
         {/* Quick Action CTA */}
         <button 
@@ -39,7 +41,6 @@ export const Sidebar: React.FC = () => {
         >
           <span className="material-symbols-outlined text-lg text-primary-fixed group-hover:rotate-12 transition-transform">smart_toy</span>
           <span>Ask Copilot</span>
-          <span className="ml-auto text-[10px] font-mono px-1.5 py-0.5 rounded bg-black/30 border border-white/10 text-primary-fixed">⌘K</span>
         </button>
 
         {/* Navigation Tabs */}
@@ -54,6 +55,7 @@ export const Sidebar: React.FC = () => {
               <button
                 key={item.id}
                 onClick={() => setActiveView(item.id)}
+                aria-current={isActive ? 'page' : undefined}
                 className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-left font-medium text-sm transition-all duration-150 ${
                   isActive
                     ? 'bg-primary-container/20 text-primary-fixed border border-primary/30 shadow-[0_0_15px_rgba(124,58,237,0.15)]'
@@ -98,7 +100,7 @@ export const Sidebar: React.FC = () => {
             </span>
           </div>
           <button 
-            onClick={() => showToast('Session locked. Re-authenticating credentials...', 'info')}
+            onClick={() => showToast('This demo has no authentication: your workspace data stays in this browser.', 'info')}
             className="ml-auto text-outline hover:text-on-surface transition-colors p-1 rounded-lg hover:bg-surface-container"
             title="Log out"
           >

@@ -1,177 +1,238 @@
-import React, { useState, useEffect } from 'react';
-import { useCrm } from '../context/CrmContext';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useCrm } from '../context/useCrm';
+import type { ViewType } from '../types';
+
+interface PaletteItem {
+  id: string;
+  group: 'Ask Copilot' | 'Actions' | 'Navigate' | 'Accounts';
+  label: string;
+  hint?: string;
+  icon: string;
+  badge?: string;
+  run: () => void;
+}
+
+const NAV_TARGETS: { view: ViewType; label: string; icon: string }[] = [
+  { view: 'pipeline', label: 'Pipeline & Pulse dashboard', icon: 'insights' },
+  { view: 'leads', label: 'Deals & Intelligence', icon: 'handshake' },
+  { view: 'copilot', label: 'Copilot & Accounts workspace', icon: 'smart_toy' },
+  { view: 'debriefs', label: 'Meeting Debriefs', icon: 'record_voice_over' },
+  { view: 'analytics', label: 'Analytics', icon: 'monitoring' },
+  { view: 'settings', label: 'Settings', icon: 'settings' },
+];
 
 export const CommandPaletteModal: React.FC = () => {
-  const { 
-    isCommandPaletteOpen, 
-    setIsCommandPaletteOpen, 
-    deals, 
-    setActiveView, 
+  const { isCommandPaletteOpen } = useCrm();
+  // Mounting the body only while open resets the query and selection each time.
+  return isCommandPaletteOpen ? <PaletteBody /> : null;
+};
+
+const PaletteBody: React.FC = () => {
+  const {
+    setIsCommandPaletteOpen,
+    deals,
+    setActiveView,
     setSelectedContactDeal,
     setIsCopilotDrawerOpen,
     setIsNewLeadModalOpen,
-    sendCopilotMessage
+    sendCopilotMessage,
   } = useCrm();
 
   const [query, setQuery] = useState('');
+  const [activeIndex, setActiveIndex] = useState(0);
+  const listRef = useRef<HTMLDivElement>(null);
 
-  // Handle global ⌘K / Ctrl+K
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
-        e.preventDefault();
-        setIsCommandPaletteOpen(!isCommandPaletteOpen);
-      }
-      if (e.key === 'Escape' && isCommandPaletteOpen) {
-        setIsCommandPaletteOpen(false);
-      }
-    };
+  const close = () => setIsCommandPaletteOpen(false);
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isCommandPaletteOpen, setIsCommandPaletteOpen]);
+  const items = useMemo<PaletteItem[]>(() => {
+    const q = query.trim().toLowerCase();
+    const matches = (text: string) => !q || text.toLowerCase().includes(q);
+    const result: PaletteItem[] = [];
 
-  if (!isCommandPaletteOpen) return null;
-
-  const filteredDeals = deals.filter(
-    (d) =>
-      d.company.toLowerCase().includes(query.toLowerCase()) ||
-      d.champion.toLowerCase().includes(query.toLowerCase()) ||
-      d.sector.toLowerCase().includes(query.toLowerCase())
-  );
-
-  const quickActions = [
-    {
-      id: 'new-lead',
-      label: 'Create New Lead Opportunity',
-      icon: 'add_circle',
-      action: () => {
-        setIsCommandPaletteOpen(false);
-        setIsNewLeadModalOpen(true);
-      }
-    },
-    {
-      id: 'ask-copilot',
-      label: 'Ask Copilot for Q3 Revenue Gap Strategy',
-      icon: 'auto_awesome',
-      action: () => {
-        setIsCommandPaletteOpen(false);
-        sendCopilotMessage('Run Q3 revenue gap strategy analysis across our enterprise portfolio.');
-        setIsCopilotDrawerOpen(true);
-      }
-    },
-    {
-      id: 'debriefs',
-      label: 'Inspect Horizon Labs Architecture Debrief',
-      icon: 'record_voice_over',
-      action: () => {
-        setIsCommandPaletteOpen(false);
-        setActiveView('debriefs');
-      }
-    },
-    {
-      id: 'pipeline',
-      label: 'Jump to Executive Pipeline Forecast Curve',
-      icon: 'insights',
-      action: () => {
-        setIsCommandPaletteOpen(false);
-        setActiveView('pipeline');
-      }
+    if (q) {
+      result.push({
+        id: 'ask',
+        group: 'Ask Copilot',
+        label: `Ask Copilot: "${query.trim()}"`,
+        icon: 'auto_awesome',
+        run: () => {
+          sendCopilotMessage(query.trim());
+          setIsCopilotDrawerOpen(true);
+        },
+      });
     }
-  ];
+
+    const actions: PaletteItem[] = [
+      {
+        id: 'new-lead',
+        group: 'Actions',
+        label: 'Create new lead opportunity',
+        icon: 'add_circle',
+        run: () => setIsNewLeadModalOpen(true),
+      },
+      {
+        id: 'q3',
+        group: 'Actions',
+        label: 'Ask Copilot for the revenue gap strategy',
+        icon: 'auto_awesome',
+        run: () => {
+          sendCopilotMessage('Run the Q3 revenue gap and pacing analysis.');
+          setIsCopilotDrawerOpen(true);
+        },
+      },
+      {
+        id: 'risk',
+        group: 'Actions',
+        label: 'Which deals are at risk?',
+        icon: 'warning',
+        run: () => {
+          sendCopilotMessage('Which deals are stalled or at risk?');
+          setIsCopilotDrawerOpen(true);
+        },
+      },
+    ];
+    result.push(...actions.filter((a) => matches(a.label)));
+
+    result.push(
+      ...NAV_TARGETS.filter((n) => matches(n.label)).map<PaletteItem>((n) => ({
+        id: `nav-${n.view}`,
+        group: 'Navigate',
+        label: n.label,
+        icon: n.icon,
+        run: () => setActiveView(n.view),
+      }))
+    );
+
+    result.push(
+      ...deals
+        .filter((d) => matches(d.company) || matches(d.champion) || matches(d.sector))
+        .slice(0, 8)
+        .map<PaletteItem>((d) => ({
+          id: `deal-${d.id}`,
+          group: 'Accounts',
+          label: d.company,
+          hint: `${d.champion} · ${d.dealValueFormatted}`,
+          icon: d.initials,
+          badge: `${d.winProbability}% · ${d.stage}`,
+          run: () => {
+            setSelectedContactDeal(d);
+            setActiveView('copilot');
+          },
+        }))
+    );
+
+    return result;
+  }, [query, deals, sendCopilotMessage, setActiveView, setIsCopilotDrawerOpen, setIsNewLeadModalOpen, setSelectedContactDeal]);
+
+  const selected = Math.min(activeIndex, Math.max(items.length - 1, 0));
+
+  useEffect(() => {
+    listRef.current?.querySelector<HTMLElement>(`[data-index="${selected}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [selected]);
+
+  const runItem = (item: PaletteItem | undefined) => {
+    if (!item) return;
+    close();
+    item.run();
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setActiveIndex((selected + 1) % Math.max(items.length, 1));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setActiveIndex((selected - 1 + items.length) % Math.max(items.length, 1));
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      runItem(items[selected]);
+    }
+  };
+
+  let lastGroup = '';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-24 px-4 bg-black/70 backdrop-blur-md">
-      <div 
-        className="w-full max-w-2xl rounded-2xl bg-surface-container-high border border-outline-variant/40 shadow-2xl overflow-hidden glass-panel-elevated animate-in fade-in zoom-in-95 duration-150"
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center pt-24 px-4 bg-black/70 backdrop-blur-md animate-in"
+      onMouseDown={(e) => e.target === e.currentTarget && close()}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Command palette"
+        className="w-full max-w-2xl rounded-2xl bg-surface-container-high border border-outline-variant/40 shadow-2xl overflow-hidden glass-panel-elevated animate-zoom-in"
       >
-        {/* Search Input Bar */}
         <div className="flex items-center px-4 py-3.5 border-b border-white/10 gap-3">
           <span className="material-symbols-outlined text-secondary text-xl">search</span>
           <input
             type="text"
             autoFocus
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Type a command, search accounts, or prompt Copilot..."
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setActiveIndex(0);
+            }}
+            onKeyDown={handleKeyDown}
+            placeholder="Type a command, search accounts, or ask Copilot..."
+            aria-label="Search commands"
             className="w-full bg-transparent text-on-surface placeholder:text-outline text-base focus:outline-none focus:ring-0 border-none p-0"
           />
-          <kbd 
-            onClick={() => setIsCommandPaletteOpen(false)}
-            className="cursor-pointer px-2 py-0.5 rounded bg-surface-container text-xs font-mono text-outline border border-white/10 hover:text-white"
+          <button
+            type="button"
+            onClick={close}
+            className="px-2 py-0.5 rounded bg-surface-container text-xs font-mono text-outline border border-white/10 hover:text-white"
           >
             ESC
-          </kbd>
+          </button>
         </div>
 
-        {/* Content list */}
-        <div className="max-h-96 overflow-y-auto p-2 space-y-4">
-          {/* Quick Actions */}
-          <div>
-            <div className="px-3 py-1.5 text-[11px] font-mono uppercase tracking-wider text-outline">
-              Executive Actions
-            </div>
-            <div className="space-y-1">
-              {quickActions.map((qa) => (
+        <div ref={listRef} className="max-h-96 overflow-y-auto p-2">
+          {items.length === 0 && (
+            <div className="px-3 py-8 text-center text-sm text-outline">No matches. Try another search.</div>
+          )}
+          {items.map((item, index) => {
+            const showHeader = item.group !== lastGroup;
+            lastGroup = item.group;
+            const isActive = index === selected;
+            return (
+              <React.Fragment key={item.id}>
+                {showHeader && (
+                  <div className="px-3 pt-3 pb-1.5 text-[11px] font-mono uppercase tracking-wider text-outline">{item.group}</div>
+                )}
                 <button
-                  key={qa.id}
-                  onClick={qa.action}
-                  className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left text-sm text-on-surface hover:bg-surface-container hover:text-primary transition-colors group"
+                  type="button"
+                  data-index={index}
+                  onMouseMove={() => setActiveIndex(index)}
+                  onClick={() => runItem(item)}
+                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left text-sm transition-colors ${
+                    isActive ? 'bg-surface-container text-primary' : 'text-on-surface'
+                  }`}
                 >
-                  <span className="material-symbols-outlined text-outline group-hover:text-primary text-lg">
-                    {qa.icon}
-                  </span>
-                  <span className="font-medium flex-1">{qa.label}</span>
-                  <span className="text-xs text-outline font-mono">↵ Jump</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Filtered Deals */}
-          <div>
-            <div className="px-3 py-1.5 text-[11px] font-mono uppercase tracking-wider text-outline">
-              Enterprise Accounts & Deals ({filteredDeals.length})
-            </div>
-            <div className="space-y-1">
-              {filteredDeals.slice(0, 6).map((deal) => (
-                <button
-                  key={deal.id}
-                  onClick={() => {
-                    setSelectedContactDeal(deal);
-                    setActiveView('copilot');
-                    setIsCommandPaletteOpen(false);
-                  }}
-                  className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-left hover:bg-surface-container transition-colors group"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-lg bg-surface-container-lowest border border-white/10 flex items-center justify-center font-bold text-xs text-primary">
-                      {deal.initials}
-                    </div>
-                    <div>
-                      <div className="text-sm font-semibold text-on-surface group-hover:text-primary transition-colors">
-                        {deal.company}
-                      </div>
-                      <div className="text-xs text-outline">
-                        {deal.champion} · {deal.dealValueFormatted}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs px-2 py-0.5 rounded-full bg-surface-container-lowest text-tertiary font-mono">
-                      {deal.winProbability}% Win
+                  {item.group === 'Accounts' ? (
+                    <span className="w-8 h-8 rounded-lg bg-surface-container-lowest border border-white/10 flex items-center justify-center font-bold text-xs text-primary shrink-0">
+                      {item.icon}
                     </span>
-                    <span className="text-xs text-outline font-mono">{deal.stage}</span>
-                  </div>
+                  ) : (
+                    <span className={`material-symbols-outlined text-lg ${isActive ? 'text-primary' : 'text-outline'}`}>{item.icon}</span>
+                  )}
+                  <span className="flex-1 min-w-0">
+                    <span className="block font-medium truncate">{item.label}</span>
+                    {item.hint && <span className="block text-xs text-outline truncate">{item.hint}</span>}
+                  </span>
+                  {item.badge && (
+                    <span className="text-xs px-2 py-0.5 rounded-full bg-surface-container-lowest text-tertiary font-mono whitespace-nowrap">
+                      {item.badge}
+                    </span>
+                  )}
+                  {isActive && <span className="text-xs text-outline font-mono">↵</span>}
                 </button>
-              ))}
-            </div>
-          </div>
+              </React.Fragment>
+            );
+          })}
         </div>
 
-        {/* Footer */}
         <div className="px-4 py-2 bg-surface-container-lowest/80 border-t border-white/5 flex items-center justify-between text-xs text-outline font-mono">
-          <span>Tip: Use ↑ ↓ arrows to navigate</span>
+          <span>↑ ↓ to navigate · ↵ to select</span>
           <span>ESC to close</span>
         </div>
       </div>

@@ -25,3 +25,6 @@ dist-ssr
 
 .sixth
 
+
+# Browser automation artifacts
+.playwright-mcp

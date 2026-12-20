@@ -1,11 +1,14 @@
-import React, { useState, useEffect } from 'react';
-import { useCrm } from '../context/CrmContext';
+import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import { useCrm } from '../context/useCrm';
+import { MEETING_DURATION_SEC, SPEAKER_COLORS, formatTimestamp, lineAt, transcript } from '../data/transcript';
 
 export const MeetingDebriefView: React.FC = () => {
   const { 
     crmUpdates, 
-    toggleCrmUpdateApproval, 
-    approveAllCrmUpdates, 
+    toggleCrmUpdateApproval,
+    updateCrmUpdateValue,
+    approveAllCrmUpdates,
     actionItems, 
     toggleActionItem, 
     dispatchActionItem, 
@@ -17,40 +20,37 @@ export const MeetingDebriefView: React.FC = () => {
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [playbackSpeed, setPlaybackSpeed] = useState<'1.0x' | '1.25x' | '1.5x'>('1.25x');
-  const [currentTimeSec, setCurrentTimeSec] = useState(862); // 14m 22s = 862s
-  const totalDurationSec = 2052; // 34m 12s = 2052s
+  const [currentTimeSec, setCurrentTimeSec] = useState(862);
+  const [isEditingFields, setIsEditingFields] = useState(false);
+  const [isTranscriptOpen, setIsTranscriptOpen] = useState(false);
+  const totalDurationSec = MEETING_DURATION_SEC;
+  const formatTime = formatTimestamp;
+
+  // Playback stops by itself once the end of the recording is reached.
+  const playing = isPlaying && currentTimeSec < totalDurationSec;
 
   useEffect(() => {
-    let interval: any;
-    if (isPlaying) {
-      interval = setInterval(() => {
-        setCurrentTimeSec((prev) => {
-          if (prev >= totalDurationSec) {
-            setIsPlaying(false);
-            return 0;
-          }
-          return prev + 1;
-        });
-      }, 1000 / parseFloat(playbackSpeed));
-    }
-    return () => clearInterval(interval);
-  }, [isPlaying, playbackSpeed]);
-
-  const formatTime = (secs: number) => {
-    const m = Math.floor(secs / 60);
-    const s = Math.floor(secs % 60);
-    return `${m}:${s < 10 ? '0' : ''}${s}`;
-  };
+    if (!playing) return;
+    const interval = window.setInterval(() => {
+      setCurrentTimeSec((prev) => Math.min(prev + 1, totalDurationSec));
+    }, 1000 / parseFloat(playbackSpeed));
+    return () => window.clearInterval(interval);
+  }, [playing, playbackSpeed, totalDurationSec]);
 
   const seekTo = (sec: number) => {
-    setCurrentTimeSec(sec);
-    showToast(`Jumped to audio timestamp ${formatTime(sec)}`, 'info');
+    setCurrentTimeSec(Math.max(0, Math.min(totalDurationSec, sec)));
+  };
+
+  const togglePlay = () => {
+    if (!playing && currentTimeSec >= totalDurationSec) setCurrentTimeSec(0);
+    setIsPlaying(!playing);
   };
 
   const progressPercent = (currentTimeSec / totalDurationSec) * 100;
+  const currentLine = lineAt(currentTimeSec);
 
   return (
-    <div className="space-y-6 max-w-[1440px] mx-auto pb-12 animate-in fade-in duration-150">
+    <div className="space-y-6 max-w-[1440px] mx-auto pb-12 animate-in">
       {/* ========================================================================= */}
       {/* MEETING HEADER BAR                                                        */}
       {/* ========================================================================= */}
@@ -166,11 +166,12 @@ export const MeetingDebriefView: React.FC = () => {
                 >
                   {playbackSpeed}
                 </button>
-                <button 
-                  onClick={() => showToast('Audio equalizer preset: Enterprise High-Fidelity Vocal Isolation.', 'info')}
+                <button
+                  onClick={() => setIsTranscriptOpen(true)}
                   className="p-1 rounded-lg bg-surface-container-high text-on-surface-variant hover:text-on-surface"
+                  title="Open full transcript"
                 >
-                  <span className="material-symbols-outlined text-lg">tune</span>
+                  <span className="material-symbols-outlined text-lg">article</span>
                 </button>
               </div>
             </div>
@@ -271,11 +272,12 @@ export const MeetingDebriefView: React.FC = () => {
               <div className="flex items-center justify-between pt-2 border-t border-outline-variant/20">
                 <div className="flex items-center gap-3">
                   <button
-                    onClick={() => setIsPlaying(!isPlaying)}
+                    onClick={togglePlay}
+                    title={playing ? 'Pause' : 'Play'}
                     className="p-2 rounded-full bg-primary-container text-white hover:bg-inverse-primary transition-all flex items-center justify-center shadow-md shadow-primary-container/30 active:scale-95"
                   >
                     <span className="material-symbols-outlined text-base">
-                      {isPlaying ? 'pause' : 'play_arrow'}
+                      {playing ? 'pause' : 'play_arrow'}
                     </span>
                   </button>
                   <button
@@ -296,11 +298,16 @@ export const MeetingDebriefView: React.FC = () => {
                     {formatTime(currentTimeSec)} / {formatTime(totalDurationSec)}
                   </span>
                 </div>
-                <div className="flex items-center gap-2 text-xs text-secondary font-medium">
+                <div className={`flex items-center gap-2 text-xs font-medium ${SPEAKER_COLORS[currentLine.speaker]}`}>
                   <span className="material-symbols-outlined text-sm">record_voice_over</span>
-                  <span>Now Speaking: Elena Rostova</span>
+                  <span>Now Speaking: {currentLine.speaker}</span>
                 </div>
               </div>
+
+              {/* Live caption for the current position */}
+              <p className="text-xs text-on-surface-variant font-mono leading-relaxed min-h-[2.5rem]">
+                <span className={`font-semibold ${SPEAKER_COLORS[currentLine.speaker]}`}>{currentLine.speaker.split(' ')[0]}:</span> "{currentLine.text}"
+              </p>
             </div>
           </div>
 
@@ -387,12 +394,9 @@ export const MeetingDebriefView: React.FC = () => {
             <div className="p-3 rounded-xl bg-surface-container-lowest border border-outline-variant/30 space-y-2">
               <div className="flex items-center justify-between text-xs">
                 <span className="text-outline uppercase tracking-wider font-semibold font-mono">Key Exchange Transcript</span>
-                <span 
-                  onClick={() => showToast('Opening complete diarized conversation transcript (3,842 words)...', 'info')}
-                  className="text-primary hover:underline cursor-pointer"
-                >
-                  View full diarization (3,842 words)
-                </span>
+                <button onClick={() => setIsTranscriptOpen(true)} className="text-primary hover:underline cursor-pointer">
+                  View full transcript ({transcript.length} segments)
+                </button>
               </div>
               <div className="text-xs space-y-2 font-mono leading-relaxed">
                 <p>
@@ -456,9 +460,20 @@ export const MeetingDebriefView: React.FC = () => {
                       <td className="p-3 text-on-surface-variant font-mono line-through decoration-outline">
                         {update.previousValue}
                       </td>
-                      <td className="p-3 font-mono text-tertiary font-bold flex items-center gap-1">
-                        <span className="material-symbols-outlined text-sm text-tertiary">arrow_forward</span>
-                        {update.neuralUpdate}
+                      <td className="p-3 font-mono text-tertiary font-bold">
+                        {isEditingFields ? (
+                          <input
+                            value={update.neuralUpdate}
+                            onChange={(e) => updateCrmUpdateValue(update.id, e.target.value)}
+                            aria-label={`New value for ${update.field}`}
+                            className="w-full h-7 px-2 rounded-lg bg-surface-container border border-secondary/40 text-xs text-on-surface focus:outline-none focus:border-secondary"
+                          />
+                        ) : (
+                          <span className="flex items-center gap-1">
+                            <span className="material-symbols-outlined text-sm text-tertiary">arrow_forward</span>
+                            {update.neuralUpdate}
+                          </span>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -469,17 +484,27 @@ export const MeetingDebriefView: React.FC = () => {
             {/* Approve All Changes Trigger Button */}
             <div className="flex items-center gap-3 pt-1">
               <button
-                onClick={approveAllCrmUpdates}
+                onClick={() => {
+                  setIsEditingFields(false);
+                  approveAllCrmUpdates();
+                }}
                 className="flex-1 py-2.5 px-4 rounded-xl bg-primary-container hover:bg-inverse-primary text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg shadow-primary-container/30 transition-all active:scale-95"
               >
                 <span className="material-symbols-outlined text-base">done_all</span>
                 <span>Approve All Changes</span>
               </button>
               <button
-                onClick={() => showToast('Opening manual field editor override...', 'info')}
-                className="py-2.5 px-3 rounded-xl bg-surface-container-high hover:bg-surface-bright text-on-surface-variant hover:text-on-surface text-xs font-semibold border border-outline-variant/30 transition-colors"
+                onClick={() => {
+                  if (isEditingFields) showToast('Field values updated. Approve to sync them to the deal.', 'info');
+                  setIsEditingFields(!isEditingFields);
+                }}
+                className={`py-2.5 px-3 rounded-xl text-xs font-semibold border transition-colors ${
+                  isEditingFields
+                    ? 'bg-secondary/20 text-secondary border-secondary/40'
+                    : 'bg-surface-container-high hover:bg-surface-bright text-on-surface-variant hover:text-on-surface border-outline-variant/30'
+                }`}
               >
-                Modify
+                {isEditingFields ? 'Done' : 'Modify'}
               </button>
             </div>
           </div>
@@ -563,11 +588,9 @@ export const MeetingDebriefView: React.FC = () => {
                       </button>
                     ) : item.actionType === 'calendar' ? (
                       <button
-                        onClick={() => {
-                          showToast('Calendar invite staged and synched with Google Calendar.', 'success');
-                          dispatchActionItem(item.id);
-                        }}
-                        className="px-3 py-1 rounded-lg bg-surface-container-high hover:bg-secondary/20 hover:text-secondary text-on-surface text-xs font-semibold border border-outline-variant/40 flex items-center gap-1 transition-all"
+                        onClick={() => dispatchActionItem(item.id, 'Calendar invite created and synced to Google Calendar.')}
+                        disabled={item.completed}
+                        className="px-3 py-1 rounded-lg bg-surface-container-high hover:bg-secondary/20 hover:text-secondary text-on-surface text-xs font-semibold border border-outline-variant/40 flex items-center gap-1 transition-all disabled:opacity-50 disabled:pointer-events-none"
                       >
                         <span className="material-symbols-outlined text-xs">event</span>
                         <span>Calendar Sync</span>
@@ -575,7 +598,8 @@ export const MeetingDebriefView: React.FC = () => {
                     ) : (
                       <button
                         onClick={() => dispatchActionItem(item.id)}
-                        className="px-3 py-1 rounded-lg bg-surface-container-high hover:bg-secondary/20 hover:text-secondary text-on-surface text-xs font-semibold border border-outline-variant/40 flex items-center gap-1 transition-all"
+                        disabled={item.completed}
+                        className="px-3 py-1 rounded-lg bg-surface-container-high hover:bg-secondary/20 hover:text-secondary text-on-surface text-xs font-semibold border border-outline-variant/40 flex items-center gap-1 transition-all disabled:opacity-50 disabled:pointer-events-none"
                       >
                         <span className="material-symbols-outlined text-xs">send</span>
                         <span>Dispatch</span>
@@ -602,7 +626,93 @@ export const MeetingDebriefView: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {isTranscriptOpen && (
+        <TranscriptModal
+          currentTimeSec={currentTimeSec}
+          onSeek={(sec) => {
+            seekTo(sec);
+            setIsPlaying(true);
+          }}
+          onClose={() => setIsTranscriptOpen(false)}
+        />
+      )}
     </div>
+  );
+};
+
+const TranscriptModal: React.FC<{ currentTimeSec: number; onSeek: (sec: number) => void; onClose: () => void }> = ({
+  currentTimeSec,
+  onSeek,
+  onClose,
+}) => {
+  const [query, setQuery] = useState('');
+  const activeRef = useRef<HTMLButtonElement>(null);
+  const active = lineAt(currentTimeSec);
+  const q = query.trim().toLowerCase();
+  const lines = transcript.filter((l) => !q || l.text.toLowerCase().includes(q) || l.speaker.toLowerCase().includes(q));
+
+  useEffect(() => {
+    activeRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [active.at]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md animate-in"
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Meeting transcript"
+        className="w-full max-w-2xl max-h-[80vh] flex flex-col rounded-2xl bg-surface-container-high border border-outline-variant/40 shadow-2xl glass-panel-elevated animate-zoom-in"
+      >
+        <div className="p-4 border-b border-white/10 flex items-center gap-3">
+          <span className="material-symbols-outlined text-primary">article</span>
+          <h3 className="text-base font-headline font-bold text-on-surface flex-1">Diarized Transcript</h3>
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search transcript..."
+            aria-label="Search transcript"
+            className="h-8 px-3 rounded-lg bg-surface-container-lowest border border-outline-variant/40 text-xs text-on-surface placeholder:text-outline focus:outline-none focus:border-secondary"
+          />
+          <button onClick={onClose} className="p-1 rounded-lg text-outline hover:text-white" title="Close (Esc)">
+            <span className="material-symbols-outlined">close</span>
+          </button>
+        </div>
+        <div className="flex-1 overflow-y-auto p-3 space-y-1">
+          {lines.length === 0 && <p className="text-center text-sm text-outline py-8">No lines match "{query}".</p>}
+          {lines.map((line) => {
+            const isActive = line.at === active.at;
+            return (
+              <button
+                key={line.at}
+                ref={isActive ? activeRef : undefined}
+                onClick={() => onSeek(line.at)}
+                className={`w-full text-left p-2.5 rounded-xl flex gap-3 transition-colors ${
+                  isActive ? 'bg-primary-container/20 border border-primary/30' : 'hover:bg-surface-container border border-transparent'
+                }`}
+              >
+                <span className="text-[11px] font-mono text-outline w-10 shrink-0 pt-0.5">{formatTimestamp(line.at)}</span>
+                <span className="text-xs leading-relaxed">
+                  <span className={`font-semibold ${SPEAKER_COLORS[line.speaker]}`}>{line.speaker}: </span>
+                  <span className="text-on-surface">{line.text}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="px-4 py-2 border-t border-white/5 text-[11px] font-mono text-outline">Click a line to jump the player to that moment.</div>
+      </div>
+    </div>,
+    document.body
   );
 };
 

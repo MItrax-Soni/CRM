@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { useCrm } from '../context/CrmContext';
+import React, { useEffect, useRef, useState } from 'react';
+import { useCrm } from '../context/useCrm';
 
 export const TopNav: React.FC = () => {
   const { 
@@ -8,36 +8,55 @@ export const TopNav: React.FC = () => {
     setIsNewLeadModalOpen, 
     notifications, 
     markNotificationRead,
+    markAllNotificationsRead,
     setActiveView,
-    showToast 
+    showToast
   } = useCrm();
 
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+  const trayRef = useRef<HTMLDivElement>(null);
   const unreadCount = notifications.filter(n => !n.read).length;
+  const shortcutLabel = /Mac|iPhone|iPad/.test(navigator.userAgent) ? '⌘K' : 'Ctrl K';
+
+  // Close the notification tray on outside click or Escape.
+  useEffect(() => {
+    if (!isNotificationsOpen) return;
+    const onPointer = (e: MouseEvent) => {
+      if (trayRef.current && !trayRef.current.contains(e.target as Node)) setIsNotificationsOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setIsNotificationsOpen(false);
+    document.addEventListener('mousedown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [isNotificationsOpen]);
 
   return (
     <header className="fixed top-0 right-0 left-72 h-16 flex items-center justify-between px-6 z-30 bg-surface-container-low/80 backdrop-blur-md border-b border-outline-variant/30 select-none">
       {/* Left: Global Command Search & Neural Telemetry Status */}
       <div className="flex items-center gap-6 w-1/2 max-w-xl">
-        <div 
+        <button
+          type="button"
           onClick={() => setIsCommandPaletteOpen(true)}
-          className="relative w-full cursor-pointer"
+          className="relative w-full cursor-pointer text-left"
         >
           <span className="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-outline text-lg">
             search
           </span>
           <div className="w-full h-10 pl-10 pr-12 rounded-xl bg-surface-container-lowest/80 border border-outline-variant/40 text-sm text-outline hover:border-secondary flex items-center transition-all">
-            <span>Command Palette: Search accounts, deal signals, or prompt Copilot...</span>
+            <span className="truncate">Search accounts, run commands, or ask Copilot...</span>
           </div>
           <kbd className="absolute right-3 top-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded bg-surface-container text-[11px] font-mono text-outline border border-outline-variant/30">
-            ⌘K
+            {shortcutLabel}
           </kbd>
-        </div>
+        </button>
 
         {/* Telemetry Status Indicator */}
         <div className="hidden xl:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface-container-lowest border border-outline-variant/30 text-tertiary font-semibold whitespace-nowrap text-xs">
           <span className="w-2 h-2 rounded-full bg-tertiary animate-ping"></span>
-          <span>Status: Neural Active 99.8%</span>
+          <span>Neural Active</span>
         </div>
       </div>
 
@@ -45,7 +64,7 @@ export const TopNav: React.FC = () => {
       <div className="flex items-center gap-3">
         {/* VOIP Instant Dialer Action */}
         <button 
-          onClick={() => showToast('Simulating VOIP conference line interconnect (Frankfurt Edge #04)...', 'info')}
+          onClick={() => showToast('Dialer integration is simulated in this demo; no call was placed.', 'info')}
           className="w-9 h-9 rounded-xl flex items-center justify-center text-outline hover:text-on-surface hover:bg-surface-container-high transition-colors"
           title="Dialer & Conference Integration"
         >
@@ -53,9 +72,10 @@ export const TopNav: React.FC = () => {
         </button>
 
         {/* Notifications Tray */}
-        <div className="relative">
-          <button 
+        <div className="relative" ref={trayRef}>
+          <button
             onClick={() => setIsNotificationsOpen(!isNotificationsOpen)}
+            aria-expanded={isNotificationsOpen}
             className="relative w-9 h-9 rounded-xl flex items-center justify-center text-outline hover:text-on-surface hover:bg-surface-container-high transition-colors"
             title="Predictive Alerts & Telemetry"
           >
@@ -72,20 +92,28 @@ export const TopNav: React.FC = () => {
                   <span className="material-symbols-outlined text-sm text-secondary">notifications</span>
                   <span className="text-sm font-headline font-bold text-on-surface">Predictive Alerts</span>
                 </div>
-                <span className="text-xs px-2 py-0.5 rounded-full bg-surface-container-lowest text-outline font-mono">
-                  {unreadCount} unread
-                </span>
+                {unreadCount > 0 ? (
+                  <button
+                    onClick={markAllNotificationsRead}
+                    className="text-xs px-2 py-0.5 rounded-full bg-surface-container-lowest text-secondary hover:text-white font-mono"
+                  >
+                    Mark {unreadCount} read
+                  </button>
+                ) : (
+                  <span className="text-xs px-2 py-0.5 rounded-full bg-surface-container-lowest text-outline font-mono">All caught up</span>
+                )}
               </div>
               <div className="divide-y divide-white/5 max-h-72 overflow-y-auto mt-2">
                 {notifications.map((item) => (
-                  <div 
+                  <button
+                    type="button"
                     key={item.id}
                     onClick={() => {
                       markNotificationRead(item.id);
                       if (item.linkView) setActiveView(item.linkView);
                       setIsNotificationsOpen(false);
                     }}
-                    className={`py-3 px-1 flex flex-col gap-1 cursor-pointer rounded-lg hover:bg-surface-container transition-colors ${
+                    className={`w-full text-left py-3 px-1 flex flex-col gap-1 cursor-pointer rounded-lg hover:bg-surface-container transition-colors ${
                       !item.read ? 'opacity-100' : 'opacity-65'
                     }`}
                   >
@@ -97,7 +125,7 @@ export const TopNav: React.FC = () => {
                       <span className="text-[10px] text-outline font-mono">{item.time}</span>
                     </div>
                     <p className="text-xs text-on-surface-variant leading-relaxed">{item.message}</p>
-                  </div>
+                  </button>
                 ))}
               </div>
             </div>

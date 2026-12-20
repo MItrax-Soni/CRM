@@ -1,5 +1,7 @@
 export type ViewType = 'pipeline' | 'leads' | 'debriefs' | 'copilot' | 'analytics' | 'settings';
 
+export type DealStage = 'Qualified' | 'Proposal' | 'Contract Sent' | 'Closed Won' | 'At Risk';
+
 export interface Deal {
   id: string;
   name: string;
@@ -12,7 +14,7 @@ export interface Deal {
   dealValueFormatted: string;
   winProbability: number;
   healthScore: number;
-  stage: 'Qualified' | 'Proposal' | 'Contract Sent' | 'Closed Won' | 'At Risk';
+  stage: DealStage;
   velocity: string;
   cycleTime: string;
   prescribedAction: string;
@@ -89,6 +91,30 @@ export interface CopilotMessage {
   sender: 'user' | 'copilot';
   text: string;
   timestamp: string;
-  actions?: { label: string; action: () => void }[];
 }
 
+
+export type InferenceEngine = 'Prescient v4.8' | 'Prescient v4.2 Deterministic';
+
+export interface Integration {
+  id: string;
+  name: string;
+  icon: string;
+  connected: boolean;
+}
+
+export interface PlatformSettings {
+  modelMode: InferenceEngine;
+  interventionThreshold: number;
+  euEnclaveEnabled: boolean;
+  autoApproveLowRisk: boolean;
+  integrations: Integration[];
+}
+
+export type ToastType = 'success' | 'info' | 'warning' | 'purple';
+
+export interface Toast {
+  id: string;
+  message: string;
+  type: ToastType;
+}
